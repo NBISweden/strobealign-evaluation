@@ -8,7 +8,7 @@
 # - ecoli50 (fifty E. coli genomes)
 # - chrY (chromosome Y of CHM13)
 
-GENOMES = ("fruitfly", "maize", "CHM13", "GRCh38", "rye", "chrY", "GRCh38")
+GENOMES = ("fruitfly", "maize", "CHM13", "GRCh38", "rye", "chrY", "blueflax")
 REF_LENGTHS = {
     "fruitfly": 139451378,
     "maize":   2182075994,
@@ -57,7 +57,7 @@ wildcard_constraints:
 
 
 localrules:
-    download_fruitfly, download_maize, download_chm13, download_rye, download_ecoli50, filter_ecoli50, filter_fruitfly, clone_seqan, samtools_faidx
+    download_fruitfly, download_maize, download_chm13, download_rye, download_ecoli50, filter_ecoli50, filter_fruitfly, filter_blueflax, clone_seqan, samtools_faidx
 
 
 rule:
@@ -105,6 +105,12 @@ rule download_ecoli50:
         "ncbi-genome-download -o downloads/ecoli50 -A downloads/ecoli50/accessions.txt --formats fasta --flat-output bacteria; "
         "touch downloads/ecoli50/done.txt"
 
+rule download_blueflax:
+    # Linum perenne, blue flax
+    output: "downloads/GCA_965231395.2.fasta.gz"
+    shell:
+        "curl 'https://www.ebi.ac.uk/ena/browser/api/fasta/GCA_965231395.2?download=true&gzip=true' > {output}"
+
 rule filter_ecoli50:
     output: "genomes/ecoli50.fa"
     input: "downloads/ecoli50/done.txt"
@@ -123,6 +129,21 @@ rule filter_fruitfly:
         samtools faidx {output}.tmp.fa
         # Discard contigs shorter than 16 kbp
         awk '$2>=16000 {{print $1}}' {output}.tmp.fa.fai > {output}.tmp.regions.txt
+        samtools faidx -r {output}.tmp.regions.txt {output}.tmp.fa > {output}.tmp2.fa
+        mv {output}.tmp2.fa {output}
+
+        rm {output}.tmp.fa {output}.tmp.fa.fai {output}.tmp.regions.txt
+        """
+
+rule filter_blueflax:
+    output: "genomes/blueflax.fa"
+    input: rules.download_blueflax.output
+    shell:
+        """
+        zcat {input} > {output}.tmp.fa
+        samtools faidx {output}.tmp.fa
+        # Discard contigs shorter than 100 kbp
+        awk '$2>=100000 {{print $1}}' {output}.tmp.fa.fai > {output}.tmp.regions.txt
         samtools faidx -r {output}.tmp.regions.txt {output}.tmp.fa > {output}.tmp2.fa
         mv {output}.tmp2.fa {output}
 
