@@ -70,6 +70,7 @@ def main():
     )
     parser.add_argument("--plot", type=Path, metavar="PDF", help="Plot results to PDF")
     parser.add_argument("--fast", action="store_true", help="Run only a subset of libraries")
+    parser.add_argument("--keep-files", action="store_true", help="Do not delete the BAM/PAF files")
     parser.add_argument(
         "--accuracy",
         type=AccuracyMethod,
@@ -134,6 +135,7 @@ def run(
     markdown: bool,
     plot: Path | None,
     fast: bool,
+    keep_files: bool,
 ):
     config = read_config(config)
     logger.debug("Configuration: %s", config)
@@ -166,10 +168,10 @@ def run(
             for lib in full_libraries
             if lib.genome in genomes_subset and lib.dataset != "sim0" and lib.read_length not in (200, 500)
         ]
-        run_libraries(small_libraries, programs, config, args1, args2, name1, name2, accuracy, modes, ends, markdown, plot)
+        run_libraries(small_libraries, programs, config, args1, args2, name1, name2, accuracy, modes, ends, markdown, plot, keep_files)
 
     if not fast:
-        run_libraries(full_libraries, programs, config, args1, args2, name1, name2, accuracy, modes, ends, markdown, plot)
+        run_libraries(full_libraries, programs, config, args1, args2, name1, name2, accuracy, modes, ends, markdown, plot, keep_files)
 
 
 def run_libraries(
@@ -185,6 +187,7 @@ def run_libraries(
     ends: list[Ends],
     markdown: bool,
     plot: Path | None,
+    keep_files: bool,
 ):
 
     if accuracy is AccuracyMethod.overlap:
@@ -231,12 +234,12 @@ def run_libraries(
         )
         sys.stdout.flush()
         job1 = Job(programs[0], args1, config, library, mode)
-        accuracy1, runtime1 = job1.run()
+        accuracy1, runtime1 = job1.run(keep=keep_files)
         print(f"{acc(accuracy1):9.3f}", end=sep)
         sys.stdout.flush()
 
         job2 = Job(programs[1], args2, config, library, mode)
-        accuracy2, runtime2 = job2.run()
+        accuracy2, runtime2 = job2.run(keep=keep_files)
         n += 1
         accuracy_diff_sum += acc(accuracy2) - acc(accuracy1)
         speedup = runtime1.mapping_time / runtime2.mapping_time

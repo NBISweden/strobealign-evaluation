@@ -198,10 +198,12 @@ class Job:
         self.library = library
         self.mode = mode
 
-    def run(self):
+    def run(self, keep: bool = False):
         """
         Return the results for this job (accuracy and runtime), running the job
         if necessary.
+
+        keep: keep the BAM/PAF file (do not delete it)
         """
         outdir = self._outdir()
 
@@ -248,6 +250,9 @@ class Job:
         )
         with open(self._accuracy_path(), mode="w") as f:
             print(*accuracy.percentages().row(), sep="\t", file=f)
+
+        if not keep:
+            outpath.unlink()
 
         return self.get()
 
