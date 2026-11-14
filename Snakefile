@@ -216,7 +216,7 @@ rule mason_variator:
     input:
         fasta="genomes/{genome}.fa",
         fai="genomes/{genome}.fa.fai",
-        mason_variator="bin/mason_variator"
+        mason_variator="mason/mason_variator"
     params:
         variation_settings=lambda wildcards: VARIATION_SETTINGS[wildcards.sim]
     shell:
@@ -246,7 +246,7 @@ rule mason_simulator:
     input:
         fasta="genomes/{genome}.fa",
         vcf="variants/{sim}-{genome}.vcf",
-        mason_simulator="bin/mason_simulator"
+        mason_simulator="mason/mason_simulator"
     params:
         extra=mason_simulator_parameters,
         n_reads=lambda wildcards: N_READS[int(wildcards.read_length)],
@@ -276,7 +276,7 @@ rule mason_simulator_long:
     input:
         fasta="genomes/{genome}.fa",
         vcf="variants/{sim}-{genome}.vcf",
-        mason_simulator="bin/mason_simulator"
+        mason_simulator="mason/mason_simulator"
     params:
         n_reads=lambda wildcards: N_READS[int(wildcards.long_read_length)],
         fragment_length=lambda wildcards: int(int(wildcards.long_read_length) * 1.5),
@@ -455,13 +455,13 @@ rule clone_seqan:
 
 
 rule build_mason:
-    output: "bin/mason_variator", "bin/mason_simulator"
+    output: "mason/mason_variator", "mason/mason_simulator"
     input: "seqan/cloned"
     threads: 99
     shell:
         "cmake -DSEQAN_BUILD_SYSTEM=APP:mason2 -DSEQAN_ARCH_SSE4=1 -B build-seqan seqan; "
         "cmake --build build-seqan -j {threads}; "
-        "mv build-seqan/bin/mason_simulator build-seqan/bin/mason_variator bin/"
+        "mv build-seqan/bin/mason_simulator build-seqan/bin/mason_variator mason/"
         #"; rm -r seqan"
 
 
