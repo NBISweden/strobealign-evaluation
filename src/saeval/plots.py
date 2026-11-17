@@ -66,6 +66,8 @@ def plot(
     table = table[table["dataset"].isin(datasets)]
     table = table[table["mode"].isin(modes)]
     table = table[table["read_length"].isin(read_lengths)]
+    # Ensure "align" is first because the legend labels rely on it
+    table = table.sort_values(by=["mode", "dataset"])
 
     use_style_for_tools = not solid and len(set(table["mode"])) == 1
     if use_style_for_tools and title is not None:
