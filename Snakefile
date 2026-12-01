@@ -30,12 +30,16 @@ N_READS = {
     1000: 500_000,
     5000: 100_000,
     10000: 50_000,
+    20000: 50_000,
+    50000: 50_000,
 }
-LONG_READ_LENGTHS = tuple(n for n in N_READS if n >= 1000)  # single-end only
+LONG_READ_LENGTHS = tuple(n for n in N_READS if n >= 1000 and n <= 10000)  # single-end only
+VERY_LONG_READ_LENGTHS = tuple(n for n in N_READS if n > 10000)
 READ_LENGTHS = tuple(n for n in N_READS if n < 1000)
 MODELS = {"clr": "data/pbsim3/QSHMM-RSII.model", "ont": "data/pbsim3/QSHMM-ONT-HQ.model", "hifi": "data/pbsim3/QSHMM-RSII.model"}
 DATASETS = expand("{genome}-{read_length}", genome=GENOMES, read_length=READ_LENGTHS)
 LONG_DATASETS = expand("{genome}-{read_length}", genome=GENOMES, read_length=LONG_READ_LENGTHS)
+VERY_LONG_DATASETS = expand("{genome}-{read_length}", genome=GENOMES, read_length=VERY_LONG_READ_LENGTHS)
 ENDS = ("pe", "se")
 
 # sim3/4/5 were used in earlier studies, but to get a wider spread of
@@ -48,7 +52,7 @@ VARIATION_SETTINGS = {
     "sim6": "--snp-rate 0.05 --small-indel-rate 0.002 --max-small-indel-size 100",
 }
 SIM = ["sim0"] + list(VARIATION_SETTINGS)
-LONG_SIM = ["ont", "hifi", "clr"]
+LONG_SIM = []#"ont", "hifi", "clr"]
 
 
 wildcard_constraints:
@@ -66,7 +70,9 @@ rule:
         expand("datasets/{sim}/{ds}/{ends}.readcount.txt", sim=SIM, ds=DATASETS, ends=("se", "pe")),
         expand("datasets/{sim}/{ds}/truth.bam", sim=SIM, ds=DATASETS + LONG_DATASETS),
         expand("datasets/{sim}/{ds}/1.fastq.gz", sim=SIM + LONG_SIM, ds=LONG_DATASETS),
-        expand("datasets/{sim}/{ds}/truth.maf.gz", sim=LONG_SIM, ds=LONG_DATASETS)
+        expand("datasets/{sim}/{ds}/truth.maf.gz", sim=LONG_SIM, ds=LONG_DATASETS),
+        expand("datasets/sim0/{ds}/truth.bam", ds=VERY_LONG_DATASETS),
+        expand("datasets/sim0/{ds}/1.fastq.gz", ds=VERY_LONG_DATASETS),
 
 # Download genomes
 

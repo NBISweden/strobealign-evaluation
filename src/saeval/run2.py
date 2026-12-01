@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 GENOMES = ["fruitfly", "blueflax", "maize", "CHM13", "GRCh38", "rye", "chrY"]
 DATASETS = ["sim0", "sim4", "sim6"]
-READ_LENGTHS = [50, 100, 150, 200, 300, 500, 1000, 5000, 10000]
+READ_LENGTHS = [50, 100, 150, 200, 300, 500, 1000, 5000, 10000, 20000, 50000]
 LONG_READ_LENGTH = 1000  # no paired-end
 
 
@@ -225,6 +225,9 @@ def run_libraries(
     n = 0
     rows = []
     for mode, library in itertools.product(modes, libraries):
+        job1 = Job(programs[0], args1, config, library, mode)
+        if not job1.r1_exists():
+            continue
         library_name = f"{library.genome}-{library.read_length}"
         print(
             "map  " if mode == Mode.MAP else "align",
@@ -233,7 +236,6 @@ def run_libraries(
             end=sep,
         )
         sys.stdout.flush()
-        job1 = Job(programs[0], args1, config, library, mode)
         accuracy1, runtime1 = job1.run(keep=keep_files)
         print(f"{acc(accuracy1):9.3f}", end=sep)
         sys.stdout.flush()

@@ -57,6 +57,10 @@ class Configuration:
     threads: int
 
 
+class LibraryMissing(FileNotFoundError):
+    pass
+
+
 def main():
     parser = ArgumentParser()
     parser.add_argument("--debug", action="store_true", default=False)
@@ -213,16 +217,14 @@ class Job:
         except FileNotFoundError:
             pass
 
-        libdir = (
-            self.config.datasets / self.library.dataset / f"{self.library.genome}-{self.library.read_length}"
-        )
+        libdir = self._libdir()
         ref = self.config.genomes / f"{self.library.genome}.fa"
         reads = [libdir / "1.fastq.gz"]
         if self.library.ends == Ends.PE:
             reads.append(libdir / "2.fastq.gz")
         truth = libdir / "truth.bam"
         if not truth.exists():
-            raise FileNotFoundError(f"Truth {truth} not available")
+            raise LibraryMissing(f"Truth {truth} not available")
         if not ref.exists():
             raise FileNotFoundError(f"Reference FASTA {ref} not found")
 
@@ -273,6 +275,13 @@ class Job:
             # Normalize
             key += "-" + "".join(arg.replace("-", "").replace("=", "") for arg in self.args)
         return f"strobealign-{key}"
+
+    def r1_exists(self) -> bool:
+        """Return whether R1 file for this library exists"""
+        return (self._libdir() / "1.fastq.gz").exists()
+
+    def _libdir(self) -> Path:
+        return self.config.datasets / self.library.dataset / f"{self.library.genome}-{self.library.read_length}"
 
     def _outdir(self) -> Path:
         libname = f"{self.library.dataset}-{self.library.genome}-{self.library.read_length}"
