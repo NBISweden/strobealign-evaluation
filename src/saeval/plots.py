@@ -33,7 +33,7 @@ import yaml
 MEASUREMENT_TYPES =  [
     # column name, label, logscale, include in single PDF
     ("accuracy", "Accuracy (%)", False, True),
-    ("time", "Time (µs/read)", True, True),
+    ("time", "Time (µs/readROUNDS)", True, True),
 #    ("saccuracy", "Score-based accuracy (%)", False),
     ("aligned", "Percentage aligned", False, False),
     ("memory", "Memory usage (GB)", False, False),
@@ -57,12 +57,16 @@ def plot(
     xlogscale: bool = True,
     title: Optional[str] = None,
     legend: str = "right",
+    rounds: int = 1,
 ):
     if y == "memory":
         tools = tools.copy()
         tools.pop("xmapper", None)
         table = table[table["tool"] != "xmapper"]
 
+    if y == "time":
+        s = f", best of {rounds}" if rounds > 1 else ""
+        label = label.replace("ROUNDS", s)
     table = table[table["dataset"].isin(datasets)]
     table = table[table["mode"].isin(modes)]
     table = table[table["read_length"].isin(read_lengths)]

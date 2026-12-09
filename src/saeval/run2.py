@@ -70,6 +70,7 @@ def main():
     )
     parser.add_argument("--plot", type=Path, metavar="PDF", help="Plot results to PDF")
     parser.add_argument("--fast", action="store_true", help="Run only a subset of libraries")
+    parser.add_argument("--rounds", type=int, default=1, help="Number of times to run the program (for better runtime accuracy)")
     parser.add_argument("--keep-files", action="store_true", help="Do not delete the BAM/PAF files")
     parser.add_argument(
         "--accuracy",
@@ -132,6 +133,7 @@ def run(
     accuracy: AccuracyMethod,
     modes: list[Mode],
     ends: list[Ends],
+    rounds: int,
     markdown: bool,
     plot: Path | None,
     fast: bool,
@@ -162,16 +164,17 @@ def run(
 
     full_libraries = make_libraries(ends)
 
-    for genomes_subset in [("blueflax", ), ("blueflax", "CHM13")]:
-        small_libraries = [
-            lib
-            for lib in full_libraries
-            if lib.genome in genomes_subset and lib.dataset != "sim0" and lib.read_length not in (200, 500)
-        ]
-        run_libraries(small_libraries, programs, config, args1, args2, name1, name2, accuracy, modes, ends, markdown, plot, keep_files)
+    for rounds in range(1, rounds + 1):
+        for genomes_subset in [("blueflax", ), ("blueflax", "CHM13")]:
+            small_libraries = [
+                lib
+                for lib in full_libraries
+                if lib.genome in genomes_subset and lib.dataset != "sim0" and lib.read_length not in (200, 500)
+            ]
+            run_libraries(small_libraries, programs, config, args1, args2, name1, name2, accuracy, modes, ends, rounds, markdown, plot, keep_files)
 
-    if not fast:
-        run_libraries(full_libraries, programs, config, args1, args2, name1, name2, accuracy, modes, ends, markdown, plot, keep_files)
+        if not fast:
+            run_libraries(full_libraries, programs, config, args1, args2, name1, name2, accuracy, modes, ends, rounds, markdown, plot, keep_files)
 
 
 def run_libraries(
@@ -185,6 +188,7 @@ def run_libraries(
     accuracy: AccuracyMethod,
     modes: list[Mode],
     ends: list[Ends],
+    rounds: int,
     markdown: bool,
     plot: Path | None,
     keep_files: bool,
@@ -236,12 +240,13 @@ def run_libraries(
             end=sep,
         )
         sys.stdout.flush()
-        accuracy1, runtime1 = job1.run(keep=keep_files)
+        accuracy1, runtime1 = job1.run_multiple(rounds=rounds, keep=keep_files)
         print(f"{acc(accuracy1):9.3f}", end=sep)
         sys.stdout.flush()
 
         job2 = Job(programs[1], args2, config, library, mode)
-        accuracy2, runtime2 = job2.run(keep=keep_files)
+        accuracy2, runtime2 = job2.run_multiple(rounds=rounds, keep=keep_files)
+
         n += 1
         accuracy_diff_sum += acc(accuracy2) - acc(accuracy1)
         speedup = runtime1.mapping_time / runtime2.mapping_time
@@ -280,9 +285,7 @@ def run_libraries(
         else:
             name2 = f"{name2} ({shorttag2})"
         tools = {job1.tool_tag(): name1, job2.tool_tag(): name2}
-        plot_ends_to_pdf(df, plot, tools)
-
-    # TODO remove output file
+        plot_ends_to_pdf(df, plot, tools, rounds)
 
 
 def to_dict(job, accuracy, runtime):
@@ -337,7 +340,7 @@ def get_merge_base(repo: Path, commit: str) -> str:
     return base
 
 
-def plot_ends_to_pdf(df, path, tools):
+def plot_ends_to_pdf(df, path, tools, rounds: int):
     import seaborn as sns
     import matplotlib
     from matplotlib.backends.backend_pdf import PdfPages
@@ -377,6 +380,7 @@ def plot_ends_to_pdf(df, path, tools):
                     linewidth=2,
                     solid=False,
                     legend="right",
+                    rounds=rounds,
                 )
                 if in_pdf:
                     pdf.savefig(bbox_inches="tight")

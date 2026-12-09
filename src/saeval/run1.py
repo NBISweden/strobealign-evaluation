@@ -15,7 +15,7 @@ import tomllib
 
 from .compile import DEFAULT_REPOSITORY, compile_strobealign_if_missing, make_short_hash
 from .get_accuracy import measure_accuracy, AccuracyPercentages
-from .logs import parse_log
+from .logs import parse_log, Runtimes
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +71,7 @@ def main():
     )
     # parser.add_argument("--ends", choices=("se", "pe"), default="se")
     parser.add_argument("--mode", choices=("align", "map"), default="align")
+    parser.add_argument("--rounds", type=int, default=1, help="Number of times to run (for more accurate runtime measurements)")
     parser.add_argument("--commit", help="strobealign commit", default="main")
     parser.add_argument(
         "library",
@@ -94,31 +95,35 @@ def main():
 
     logger.debug("Library: %s", library)
 
-    args = []
-    accuracy, runtime = Job(program, args, config, library, mode).run()
+    strobealign_args = []
 
-    logger.debug("Accuracy: %s", accuracy)
-    logger.debug("Runtime: %s", runtime)
+    job = Job(program, strobealign_args, config, library, mode)
+    for round in range(args.rounds):
+        accuracy, runtime = job.run(round)
 
-    # Example:
-    # strobealign-16bf9274,align,sim0,fruitfly,se,50,1000000,99.9863,0,89.0574,89.0537,99.9396,1.58,0.821148
-    print(
-        f"strobealign-{program.commit}",
-        "align" if mode == Mode.ALIGN else "map",
-        library.dataset,
-        library.genome,
-        library.ends,
-        library.read_length,
-        runtime.reads,
-        accuracy.aligned,
-        accuracy.overmapped,
-        accuracy.correct,
-        accuracy.jaccard_correct,
-        accuracy.score_correct,
-        runtime.mapping_time,
-        f"{runtime.memory_mib / 1024:.6}",
-        sep=",",
-    )
+        logger.debug("Accuracy: %s", accuracy)
+        logger.debug("Runtime: %s", runtime)
+
+        # Example:
+        # strobealign-16bf9274,align,sim0,fruitfly,se,50,1000000,99.9863,0,89.0574,89.0537,99.9396,1.58,0.821148
+        print(
+            f"strobealign-{program.commit}",
+            round + 1,
+            "align" if mode == Mode.ALIGN else "map",
+            library.dataset,
+            library.genome,
+            library.ends,
+            library.read_length,
+            runtime.reads,
+            accuracy.aligned,
+            accuracy.overmapped,
+            accuracy.correct,
+            accuracy.jaccard_correct,
+            accuracy.score_correct if accuracy.score_correct is not None else "",
+            runtime.mapping_time,
+            f"{runtime.memory_mib / 1024:.6}",
+            sep=",",
+        )
 
 
 def parse_library_tag(tag: str) -> Library:
@@ -195,6 +200,7 @@ class Job:
         config: Configuration,
         library: Library,
         mode: Mode,
+        round: int = 0,
     ):
         self.program = program
         self.args = args
@@ -202,18 +208,25 @@ class Job:
         self.library = library
         self.mode = mode
 
-    def run(self, keep: bool = False):
+    def run(self, round: int, keep: bool = False) -> tuple[AccuracyPercentages, Runtimes]:
         """
-        Return the results for this job (accuracy and runtime), running the job
-        if necessary.
+        Run the job if necessary and return accuracy and runtime.
 
-        keep: keep the BAM/PAF file (do not delete it)
+        round:
+            If the same job shall be run multiple times (for more accurate runtime
+            measurements), use `round` to distinguish the invocations. `round` will be
+            part of the log file name.
+
+            When round > 0, accuracy is not re-measured and results for round 0 are
+            returned instead, so results for round 0 must exist.
+
+        keep: Do not delete the BAM/PAF file.
         """
         outdir = self._outdir()
 
         logger.debug("Output directory: %s", outdir)
         try:
-            return self.get()
+            return self.get(round)
         except FileNotFoundError:
             pass
 
@@ -232,7 +245,7 @@ class Job:
         ext = "paf.gz" if self.mode == Mode.MAP else "bam"
         outpath = outdir / f"{self.library.ends}.{ext}"
 
-        log_txt = self._log_path()
+        log_txt = self._log_path(round)
         outdir.mkdir(parents=True, exist_ok=True)
         if not outpath.exists() or not log_txt.exists():
             run_strobealign(
@@ -246,25 +259,38 @@ class Job:
                 extra_args=self.args,
             )
         assert outpath.exists() and log_txt.exists()
-        logger.debug("Getting accuracy")
-        accuracy = measure_accuracy(
-            truth=truth, predicted=outpath, skip_r2=self.library.ends == Ends.SE
-        )
-        with open(self._accuracy_path(), mode="w") as f:
-            print(*accuracy.percentages().row(), sep="\t", file=f)
+
+        if round == 0:
+            logger.debug("Getting accuracy")
+            accuracy = measure_accuracy(
+                truth=truth, predicted=outpath, skip_r2=self.library.ends == Ends.SE
+            )
+            with open(self._accuracy_path(), mode="w") as f:
+                print(*accuracy.percentages().row(), sep="\t", file=f)
 
         if not keep:
             outpath.unlink()
 
-        return self.get()
+        return self.get(round)
 
-    def get(self):
+    def run_multiple(self, rounds: int, keep: bool = False) -> tuple[AccuracyPercentages, Runtimes]:
+        runtimes = []
+        for round in range(rounds):
+            accuracy, runtime = self.run(round=round, keep=keep)
+            runtimes.append(runtime)
+
+        best_runtime = min(runtimes, key=lambda rt: rt.mapping_time)
+
+        return (accuracy, best_runtime)
+
+
+    def get(self, round: int) -> tuple[AccuracyPercentages, Runtimes]:
         """
         Retrieve the measurements from the cache. Raise FileNotFoundError if no
         measurements have been made.
         """
         accuracy = parse_accuracy(self._accuracy_path())
-        runtime = parse_log(self._log_path())
+        runtime = parse_log(self._log_path(round))
         logger.debug("Read accuracy from %s", self._accuracy_path())
 
         return accuracy, runtime
@@ -292,9 +318,9 @@ class Job:
         ext = "paf" if self.mode == Mode.MAP else "bam"
         return self._outdir() / f"{self.library.ends}.{ext}.accuracy.txt"
 
-    def _log_path(self) -> Path:
+    def _log_path(self, round: int) -> Path:
         ext = "paf" if self.mode == Mode.MAP else "bam"
-        return self._outdir() / f"{self.library.ends}.{ext}.log"
+        return self._outdir() / f"{self.library.ends}.{ext}.{round+1}.log"
 
 
 def run_strobealign(
